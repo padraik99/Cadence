@@ -341,7 +341,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 /* =========================================================
    Utilities & storage
    ========================================================= */
-const VERSION = "1.7", BUILT = "27 Nov 2026";   // bump both with every release: shown under the app name and in Settings
+const VERSION = "1.8", BUILT = "28 Nov 2026";   // bump both with every release: shown under the app name and in Settings
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -1067,7 +1067,7 @@ const NV_VOICES = [
   { id: "en_GB-alba-medium", accent: "Scottish", who: "Alba · female" },
   { id: "vctk-p245", model: VCTK, spk: "p245", accent: "Irish", who: "Dublin · male" },
   { id: "vctk-p298", model: VCTK, spk: "p298", accent: "Irish", who: "Tipperary · male" },
-  { id: "vctk-p364", model: VCTK, spk: "p364", accent: "Irish", who: "Donegal · male" },
+  { id: "vctk-p283", model: VCTK, spk: "p283", accent: "Irish", who: "Cork · female" },
   { id: "vctk-p335", model: VCTK, spk: "p335", accent: "New Zealand", who: "female" },
   { id: "vctk-p326", model: VCTK, spk: "p326", accent: "Australian", who: "Sydney · male" }
 ];
@@ -1203,6 +1203,8 @@ async function nvScan() {
     const c = await caches.open(NV_CACHE);
     for (const m of new Set(NV_VOICES.map(v => nvModel(v.id)))) if (await c.match(nvUrl(m))) nv.stored.add(m);
     for (const m of NV_GONE) if (await c.match(nvUrl(m))) { await c.delete(nvUrl(m)); await c.delete(nvUrl(m) + ".json"); }   // free the space
+    const MOVED = { "vctk-p364": "vctk-p245" };   // Donegal (1.7) → Dublin, same download
+    if (MOVED[settings.nvVoice]) { settings.nvVoice = MOVED[settings.nvVoice]; saveSettings(); }
     if (settings.nvVoice && !nvVoice(settings.nvVoice)) {   // their voice was one of the dropped ones: switch to one they have
       settings.nvVoice = NV_VOICES.find(v => nv.stored.has(nvModel(v.id)))?.id || ""; saveSettings();
     }

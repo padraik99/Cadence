@@ -35,7 +35,7 @@ The app lives in `index.html`; there's no build step. Timers are saved on the de
 ## Natural voice
 Settings → Voice quality → **Natural** swaps the phone's built-in voice for a neural one that runs on the device ([Piper](https://github.com/rhasspy/piper), via WebAssembly in `piper-worker.js`).
 
-- Voices: British (Cori, female), Northern English (male), Scottish (Alba, female), Irish (male: Dublin, Tipperary or Donegal), New Zealand (female), Australian (male).
+- Voices: British (Cori, female), Northern English (male), Scottish (Alba, female), Irish (Dublin and Tipperary male, Cork female), New Zealand (female), Australian (male).
 - Piper's English voices are British or American only. The Irish, New Zealand and Australian voices are individual speakers inside Piper's `en_GB-vctk` model, which was trained on the VCTK corpus; their accents come from that corpus's speaker list. Piper has no Pacific Islander English voice.
 - Each voice is downloaded once and then works offline: 63 MB for each of the first three; the five VCTK voices share a single 77 MB download. The first download also fetches the speech engine (about 30 MB).
 - Every line a timer will say is synthesized ahead of time and saved, so cues land on the beat. Saved timers are prepared in the background; a timer that isn't ready yet shows "Preparing voice" for a few seconds before it starts.
