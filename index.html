@@ -341,7 +341,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 /* =========================================================
    Utilities & storage
    ========================================================= */
-const VERSION = "1.8", BUILT = "28 Nov 2026";   // bump both with every release: shown under the app name and in Settings
+const VERSION = "1.9", BUILT = "5 Dec 2026";   // bump both with every release: shown under the app name and in Settings
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -683,9 +683,22 @@ function numVal(box) {
   const n = parseInt(raw, 10); if (isNaN(n)) return null;
   return clamp(n, +box.dataset.min, +box.dataset.max);
 }
+/* The last interval's rest is hidden unless "rest after last" or sets are on, so it still holds whatever it started
+   with (20 s by default). New intervals must copy the last rest that's actually on screen, not that hidden one. */
+const restShown = (t, i) => i < t.work.length - 1 || t.restAfterLast || t.sets > 1;
+function restTemplate() {
+  const w = draft.work, n = w.length;
+  return restShown(draft, n - 1) || n < 2 ? w[n - 1].rest : w[n - 2].rest;
+}
+/* run a change that adds intervals; if the old last one's hidden rest comes into view, it takes the template too */
+function growWork(fn) {
+  const w0 = draft.work, oldLast = w0[w0.length - 1], hidden = !restShown(draft, w0.length - 1), r = restTemplate();
+  fn(r);
+  if (hidden && draft.work[draft.work.length - 1] !== oldLast) oldLast.rest = r;
+}
 function resizeWork(n) {
-  while (draft.work.length < n) { const l = draft.work[draft.work.length - 1]; draft.work.push({ name: "", dur: l.dur, rest: l.rest, restName: "" }); }
-  draft.work.length = n;
+  if (n > draft.work.length) growWork(r => { while (draft.work.length < n) { const l = draft.work[draft.work.length - 1]; draft.work.push({ name: "", dur: l.dur, rest: r, restName: "" }); } });
+  else draft.work.length = n;
 }
 const PREP_STEPS = [0, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120];
 const togHTML = (path, on, rerender = true) =>
@@ -833,17 +846,16 @@ $("#form").addEventListener("click", e => {
   const dup = e.target.closest("[data-dup]");
   if (dup) {
     const i = +dup.dataset.dup; if (draft.work.length >= 99) return toast("99 intervals max");
-    draft.work.splice(i + 1, 0, { ...draft.work[i] }); renderEdit(); return toast(`Interval ${i + 1} duplicated`);
+    growWork(r => { const c = { ...draft.work[i] }; if (!restShown(draft, i)) c.rest = r; draft.work.splice(i + 1, 0, c); }); renderEdit(); return toast(`Interval ${i + 1} duplicated`);
   }
   if (e.target.id === "dupAll") {
     const n = draft.work.length; if (n * 2 > 99) return toast("99 intervals max — try Sets instead");
-    draft.work.push(...draft.work.map(w => ({ ...w }))); renderEdit(); return toast(`Added ${n} more intervals`);
+    growWork(() => draft.work.push(...draft.work.map(w => ({ ...w })))); renderEdit(); return toast(`Added ${n} more intervals`);
   }
   const del = e.target.closest("[data-del]");
   if (del) { draft.work.splice(+del.dataset.del, 1); return renderEdit(); }
   if (e.target.id === "addIvl") {
-    const l = draft.work[draft.work.length - 1];
-    draft.work.push({ name: "", dur: l.dur, rest: l.rest, restName: "" }); renderEdit();
+    resizeWork(draft.work.length + 1); renderEdit();
     $("#edit .scroll").scrollTop = 1e6; return;
   }
   if (e.target.id === "dupTimer") { if (!commitDraft()) return; return openEdit(duplicateTimer(draft), false, "replace"); }
