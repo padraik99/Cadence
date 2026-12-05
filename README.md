@@ -15,6 +15,8 @@ A clean, offline workout timer that runs in the browser and installs to your pho
 - Optional **playful phrases** (Settings): on every other rest of 15 s or more, never repeated within a workout, and last workout's lines are held back. Each timer's **Effort** sets the tone: Easy keeps the voice plain, Moderate is encouraging, Hard gets the jokes.
 - Optional **halfway chime** (Settings) on intervals of a minute or more.
 - **Keeps time in the background.** The clock runs on real time, so if Android pauses the app while you check another one, the workout is at the right moment when you come back. If Android closes the app while a workout is running, reopening it (within 3 hours) jumps straight back in at the live position; tap once to turn sound back on. A workout that was paused asks before resuming.
+- If the timer moved on while you were in another app, it says where you are when you come back.
+- **Background report** (Settings → Help): a step-by-step log of the last workout — when the app was in the background, whether Chrome froze it, gaps in the clock, the audio engine's state and each line spoken — to copy and send if something goes wrong.
 - For the fewest interruptions on Android, set the browser the app runs in (Chrome or Edge) to **Unrestricted** battery use.
 - **History** (clock icon): every finished workout, plus any stopped after a minute, with a 7-day total. Included in Export.
 

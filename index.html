@@ -341,7 +341,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 /* =========================================================
    Utilities & storage
    ========================================================= */
-const VERSION = "1.9", BUILT = "5 Dec 2026";   // bump both with every release: shown under the app name and in Settings
+const VERSION = "2.0", BUILT = "5 Dec 2026";   // bump both with every release: shown under the app name and in Settings
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -915,6 +915,9 @@ function renderSettings() {
   <div class="sec">Appearance</div><div class="group">
     <div class="row"><div class="lbl">Theme</div><div class="seg3" id="theme">${["system", "light", "dark"].map(m => `<button data-th="${m}" class="${s.theme === m ? "on" : ""}">${m[0].toUpperCase() + m.slice(1)}</button>`).join("")}</div></div>
   </div>
+  <div class="sec">Help</div><div class="group">
+    <div class="row"><div class="lbl">Background report<small>What happened during your last workout, to send if something went wrong</small></div><button class="txt-btn" id="openTrace" style="color:var(--text);background:var(--panel2)">View</button></div>
+  </div>
   <div class="sec">Your timers</div><div class="group">
     <div class="row"><div class="lbl">Back up<small>${timers.length} timer${timers.length === 1 ? "" : "s"} and history · saved on this device automatically</small></div><button class="txt-btn" id="exportT" style="color:var(--text);background:var(--panel2)">Export</button></div>
     <div class="row"><div class="lbl">Restore / share<small>Add timers from an exported file</small></div><button class="txt-btn" id="importT" style="color:var(--text);background:var(--panel2)">Import</button></div>
@@ -953,6 +956,7 @@ $("#setSheet").addEventListener("click", e => {
   const th = e.target.closest("[data-th]");
   if (th) { settings.theme = th.dataset.th; saveSettings(); applyTheme(); renderSettings(); }
   if (e.target.id === "exportT") exportTimers();
+  if (e.target.id === "openTrace") showTrace();
   if (e.target.id === "importT") $("#importPick").click();
 });
 
@@ -968,6 +972,7 @@ function ensureAudio() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     ac = new AC();
+    ac.addEventListener("statechange", () => { tr("audio " + ac.state); });
     ac.addEventListener("statechange", () => { if (ac.state === "running" && R?.needsTap) { R.needsTap = false; renderBottom(); } });
     master = ac.createGain(); master.connect(ac.destination);
     musicGain = ac.createGain(); musicGain.connect(master);
@@ -1024,22 +1029,41 @@ let speakT = null;
 /* Every spoken line comes through here. Natural voice if that line is already synthesized, otherwise the phone's voice. */
 /* during a workout the run's own switch decides (timer setting, or the speaker button mid-workout); otherwise Settings does */
 const voiceWanted = () => R ? !R.quiet : settings.voice;
+
+/* Background report: what happened during the last workout (hidden/shown, Chrome freezing the page, clock gaps,
+   the audio engine's state, each line spoken and how). Settings > Background report shows it, to copy and share. */
+const TRACE_KEY = "cadence.trace";
+let trace = null;
+function traceStart(t, resumed) {
+  trace = { name: t.name || defaultName(t), at: Date.now(), resumed: !!resumed, ev: [] };
+  tr(resumed ? "reopened after the phone closed the app" : "start", ac ? "audio " + ac.state : "");
+}
+function tr(e, more = "") {
+  if (!trace) return;
+  const seg = R && R.started && !R.done ? `${R.plan.segs[R.i].label.replace("#", R.cycle)} ${Math.floor(R.el)}s` : "";
+  trace.ev.push([Date.now(), document.visibilityState === "hidden" ? "bg" : "fg", e + (more ? " · " + more : ""), seg]);
+  if (trace.ev.length > 400) trace.ev.splice(1, 1);
+}
+const traceSave = () => { if (trace) store.set(TRACE_KEY, trace); };
+["freeze", "resume"].forEach(ev => document.addEventListener(ev, () => { tr(ev === "freeze" ? "Chrome froze the page" : "Chrome unfroze the page"); traceSave(); }));
 function speak(text, delay = 0) {
   if (!voiceWanted() || settings.volume === 0) return;
   clearTimeout(speakT);
   if (nvActive() && ac && ac.state === "running") {
     const clip = nv.mem.get(nvKey(text));
-    if (clip) return nvPlay(clip, delay);
+    if (clip) { tr("say (natural)", text); return nvPlay(clip, delay); }
     nvEnsure(text);   // not ready in time: the phone says it now, and it's ready for next time
   }
-  if (!hasTTS) return;
+  if (!hasTTS) return tr("can't say (no voice)", text);
+  tr(nvActive() ? `say (phone voice; natural ${ac ? "audio " + ac.state : "no audio"})` : "say (phone voice)", text);
   delay += leadIn();
   const go = () => {
     stopSpeech();
     const u = new SpeechSynthesisUtterance(text);
     const v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; }
     u.rate = PACE[settings.pace] || 1.02; u.pitch = TONE[settings.tone] || 1; u.volume = settings.volume;
-    u.onstart = () => duck(0, true); u.onend = u.onerror = () => unduck();
+    u.onstart = () => duck(0, true); u.onend = () => unduck();
+    u.onerror = e => { unduck(); tr("phone voice failed", (e.error || "error") + ": " + text); };
     speechSynthesis.speak(u);
   };
   delay ? speakT = setTimeout(go, delay) : go();
@@ -1332,6 +1356,7 @@ function startRun(t, mode = "push", from, quiet = !(settings.voice && t.voice !=
   ensureAudio();
   from = from || (mode === "replace" ? "list" : document.querySelector(".view.on")?.id || "list");
   const plan = buildPlan(t);
+  traceStart(t, resume && resume.running === true);
   const me = R = { t, plan, i: 0, el: 0, running: true, last: Date.now(), fired: new Set(), cycle: 1, done: false, startedAt: Date.now(), active: 0, from,
     started: false, doneLine: doneLine(t), quiet };
   renderVoiceBtn();
@@ -1504,6 +1529,7 @@ function tick() {
   R.last = now;
   if (!R.running) return;
   R.el += dt; R.active += dt;
+  if (dt > 2.5) tr(`clock gap ${dt.toFixed(1)} s`, "the page wasn't running");
   if (dt > 1.5) catchUp();
   else {
     const s = seg();
@@ -1522,8 +1548,9 @@ function catchUp() {
     if (seg().hold) { R.active -= over; R.el = 0; break; }   // a "when I tap" rest waits for the tap
   }
   if (moved) {
+    tr("caught up", `now ${seg().label.replace("#", R.cycle)} ${Math.floor(R.el)}s`);
     if (R.plan.loopFrom != null && nvActive()) planLines(R.plan, R.cycle, R.cycle + 2).forEach(l => nvEnsure(l, false));
-    enterSeg(false, R.el > 2);   // announce it only if it has only just begun
+    enterSeg(false, R.el > 2 && !R.waking);   // announce it if it has only just begun, or if you've just come back to the app
   }
   const s = seg();
   if (s.dur == null) return;
@@ -1558,7 +1585,7 @@ function advance(carry = 0) {
 }
 function finish() {
   R.done = true; R.running = false;
-  logRun(true); snapClear();
+  logRun(true); snapClear(); tr("finished"); traceSave();
   sfx.finish(); speak(R.doneLine, 900); buzz([300, 120, 300, 120, 600]);
   dropWake(); musicPause(); unduck();
   $("#digits").textContent = "0"; $("#digits").className = "short"; $("#bar").style.width = "100%"; $("#fill").style.height = "100%";
@@ -1645,7 +1672,7 @@ function teardownRun() {
   stopSpeech(); keepAlive(false);
   dropWake(); musicPause(); unduck();
   run.classList.remove("paused", "prepping");
-  logRun(false); snapClear();
+  logRun(false); snapClear(); if (R && !R.done) { tr("ended"); traceSave(); } trace = null;
   const from = R?.from || "list"; R = null; return from;
 }
 /* Back during a workout: first press pauses, second press leaves */
@@ -1713,6 +1740,27 @@ function renderLog() {
   h += `</div><button class="danger" id="clearLog">Clear history</button>`;
   $("#logSheet").innerHTML = h;
 }
+function traceText() {
+  const t = store.get(TRACE_KEY, null); if (!t) return "";
+  const t0 = t.ev[0]?.[0] || t.at, rel = ms => { const x = Math.max(0, Math.round((ms - t0) / 1000)); return `+${Math.floor(x / 60)}:${pad(x % 60)}`; };
+  return [`Cadence ${VERSION} · ${t.name} · ${new Date(t.at).toLocaleString()}`, navigator.userAgent, `voice: ${settings.voiceMode === "natural" ? "natural " + settings.nvVoice : "phone"} · volume ${Math.round(settings.volume * 100)}%`, "",
+    ...t.ev.map(([ms, vis, e, seg]) => `${rel(ms)}  ${vis}  ${e}${seg ? "  [" + seg + "]" : ""}`)].join("\n");
+}
+function showTrace() {
+  const txt = traceText();
+  $("#logSheet").innerHTML = `<div class="grab"></div><h3>Background report</h3>
+    ${txt ? `<div class="note" style="padding-top:0">Your last workout, step by step. "bg" means another app was in front or the screen was off. Copy it and paste it into a message.</div>
+      <pre id="traceTxt" style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.45;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:12px;max-height:50vh;overflow:auto;user-select:text;-webkit-user-select:text">${esc(txt)}</pre>
+      <div class="btnrow" style="margin-top:12px"><button id="copyTrace">Copy</button></div>`
+    : `<div class="note" style="padding-bottom:20px">Nothing yet. Run a workout and it'll show up here.</div>`}`;
+  $("#setScrim").classList.remove("on");   // takes the settings sheet's place, so Back returns to the list
+  $("#logScrim").classList.add("on"); $("#logSheet").scrollTop = 0; replaceLayer(() => $("#logScrim").classList.remove("on"));
+  const cp = $("#copyTrace");
+  if (cp) cp.onclick = async () => {
+    try { await navigator.clipboard.writeText(txt); toast("Copied"); }
+    catch { const r = document.createRange(); r.selectNodeContents($("#traceTxt")); getSelection().removeAllRanges(); getSelection().addRange(r); toast("Selected — copy it from the menu"); }
+  };
+}
 $("#openLog").onclick = () => { renderLog(); $("#logScrim").classList.add("on"); $("#logSheet").scrollTop = 0; pushLayer(() => $("#logScrim").classList.remove("on")); };
 $("#logSheet").addEventListener("click", async e => {
   if (e.target.id !== "clearLog") return;
@@ -1723,17 +1771,17 @@ $("#logSheet").addEventListener("click", async e => {
 const SNAP_KEY = "cadence.resume";
 function snapSave() {
   if (!R || !R.started || R.done) return;
-  R.saved = Date.now();
+  R.saved = Date.now(); traceSave();
   store.set(SNAP_KEY, { t: R.t, i: R.i, el: R.el, cycle: R.cycle, active: R.active, startedAt: R.startedAt, quiet: R.quiet, running: R.running, at: R.last });
 }
 function snapClear() { try { localStorage.removeItem(SNAP_KEY); } catch {} }
 addEventListener("pagehide", snapSave);
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") return snapSave();
+  if (document.visibilityState === "hidden") { tr("hidden (another app or screen off)"); traceSave(); return snapSave(); }
   if (!R) return;
-  R.shownAt = Date.now();
+  R.shownAt = Date.now(); tr("shown");
   if (ac && ac.state !== "running" && ac.state !== "closed") ac.resume().catch(() => {});
-  tick();   // catch up right away rather than on the next scheduled tick
+  R.waking = true; tick(); if (R) R.waking = false;   // catch up right away rather than on the next scheduled tick
 });
 function wakeSound() {
   ensureAudio(); if (settings.volume > 0) keepAlive(true);
