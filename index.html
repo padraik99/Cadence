@@ -341,7 +341,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 /* =========================================================
    Utilities & storage
    ========================================================= */
-const VERSION = "2.1", BUILT = "6 Dec 2026";   // bump both with every release: shown under the app name and in Settings
+const VERSION = "2.2", BUILT = "6 Dec 2026";   // bump both with every release: shown under the app name and in Settings
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -408,11 +408,14 @@ function newTimer(type) {
 }
 /* Countdown's optional second exercise (e.g. side planks after front planks): its own time, rounds and rest,
    alternating with the main one */
-const newSide = () => ({ on: false, name: "", dur: 20, repeat: 3, rest: { on: true, dur: 30, name: "", hold: false } });
+const newSide = () => ({ on: false, name: "Side plank", custom: false, dur: 20, per: 2, rest: { on: true, dur: 30, name: "", hold: false } });
+/* second-exercise picker: label shown in the list → name used on screen and by the voice */
+const SIDE_PRESETS = [["Side plank", "Side plank"], ["Copenhagen plank · short lever", "Copenhagen short"], ["Copenhagen plank · long lever", "Copenhagen long"]];
 function samples() {
   const tab = newTimer("interval");
   tab.name = "Tabata"; tab.work = Array.from({ length: 8 }, () => ({ name: "", dur: 20, rest: 10, restName: "" }));
-  const plank = newTimer("countdown"); plank.name = "Plank hold"; plank.duration = 60; plank.repeat = 3; plank.prepare = 5;
+  const plank = newTimer("countdown"); plank.name = "Planks"; plank.roundName = "Front plank"; plank.duration = 60; plank.repeat = 3; plank.prepare = 5;
+  plank.between = { on: true, dur: 30, name: "", hold: false };
   return [tab, plank];
 }
 function normalize(t) {
@@ -424,10 +427,15 @@ function normalize(t) {
     n.work = (Array.isArray(t.work) && t.work.length ? t.work : [{}]).map(w => ({ name: "", dur: 40, rest: 20, restName: "", ...w }));
   }
   else n.between = { on: false, dur: 30, name: "", hold: false, ...t.between };
-  if (n.type === "countdown") { const d = newSide(); n.side = { ...d, ...t.side, rest: { ...d.rest, ...t.side?.rest } }; n.roundName = t.roundName || ""; }
+  if (n.type === "countdown") { const d = newSide(); n.side = { ...d, ...t.side, rest: { ...d.rest, ...t.side?.rest } }; if (!n.side.custom && !n.side.name.trim()) n.side.name = d.name; n.roundName = t.roundName || ""; }
   return n;
 }
 let timers = (store.get("cadence.timers", null) || samples()).map(normalize).filter(Boolean);
+/* one-time (2.2): the plank timer is called "Planks", its rounds are Front plank, and side planks are ready to switch on */
+if (!store.get("cadence.mig.planks", false)) {
+  timers.forEach(t => { if (t.type === "countdown" && /^plank/i.test(t.name.trim())) { t.name = "Planks"; if (!t.roundName) t.roundName = "Front plank"; } });
+  store.set("cadence.timers", timers); store.set("cadence.mig.planks", true);
+}
 const saveTimers = () => store.set("cadence.timers", timers);
 
 /* =========================================================
@@ -457,18 +465,21 @@ function buildPlan(t) {
     }
     if (t.cooldown.on && t.cooldown.dur > 0) segs.push({ kind: "cool", label: t.cooldown.name || "Cool down", dur: t.cooldown.dur });
   } else if (t.type === "countdown" && t.side?.on) {
-    /* two exercises, alternating: A1, rest, B1, B rest, A2 ... any extra rounds of either run at the end */
-    const n = t.repeat, sd = t.side, aRest = t.between.on ? t.between : null, bRest = sd.rest.on ? sd.rest : null;
+    /* each round: one of the main exercise, then `per` of the second, each followed by its rest:
+       Front plank 1, Rest 1, Side plank 1, Side plank rest 1, Side plank 2, Side plank rest 2, Front plank 2 ...
+       The second exercise is numbered straight through the session. */
+    const n = t.repeat, sd = t.side, per = clamp(sd.per || 1, 1, 6), aRest = t.between.on ? t.between : null, bRest = sd.rest.on ? sd.rest : null;
     const aName = t.roundName.trim() || "Exercise A", bName = sd.name.trim() || "Exercise B";
     const A = k => ({ kind: "count", label: `${aName} ${k}`, dur: t.duration });
     const B = k => ({ kind: "count", label: `${bName} ${k}`, dur: sd.dur, color: "var(--cool)" });
     const rest = (r, label) => r ? restSegs(r, label) : [];
-    if (n === 0) {
+    if (n === 0) {   // repeat ∞: the round number is the loop count; the second exercise is numbered within the round
       loopFrom = segs.length;
-      segs.push(A("#"), ...rest(aRest, "Rest #"), B("#"), ...rest(bRest, `${bName} rest #`));
+      segs.push(A("#"), ...rest(aRest, "Rest #"));
+      for (let j = 1; j <= per; j++) segs.push(B(per > 1 ? j : "#"), ...rest(bRest, `${bName} rest ${per > 1 ? j : "#"}`));
     } else {
       const items = [];
-      for (let k = 1; k <= Math.max(n, sd.repeat); k++) { if (k <= n) items.push(["a", k]); if (k <= sd.repeat) items.push(["b", k]); }
+      for (let k = 1; k <= n; k++) { items.push(["a", k]); for (let j = 1; j <= per; j++) items.push(["b", (k - 1) * per + j]); }
       items.forEach(([w, k], x) => {
         segs.push(w === "a" ? A(k) : B(k));
         if (x < items.length - 1) segs.push(...(w === "a" ? rest(aRest, `Rest ${k}`) : rest(bRest, `${bName} rest ${k}`)));
@@ -507,7 +518,7 @@ function summary(t) {
     d = same ? `${w.length} × ${fmt(w[0].dur)}${w[0].rest ? " / " + fmt(w[0].rest) : ""}` : `${w.length} intervals`;
     if (t.sets > 1) d += ` · ${t.sets} sets`;
   } else if (t.type === "countdown") d = fmt(t.duration) + (t.repeat === 0 ? " · repeat ∞" : t.repeat > 1 || t.side?.on ? ` × ${t.repeat}` : "")
-    + (t.side?.on ? ` + ${fmt(t.side.dur)}${t.repeat === 0 ? "" : ` × ${t.side.repeat}`}` : "");
+    + (t.side?.on ? ` + ${fmt(t.side.dur)} × ${t.repeat === 0 ? t.side.per + " each" : t.repeat * t.side.per}` : "");
   else d = t.hasTarget ? `to ${fmt(t.target)}` + (t.repeat === 0 ? " · repeat ∞" : t.repeat > 1 ? ` × ${t.repeat}` : "") : "Open-ended";
   return d + (tot != null && t.type !== "countdown" || (tot != null && t.repeat > 1) ? ` · ${fmtTotal(plan, tot)} total` : "");
 }
@@ -727,6 +738,7 @@ const PREP_STEPS = [0, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120];
 const togHTML = (path, on, rerender = true) =>
   `<label class="tog"><input type="checkbox" data-path="${path}" ${rerender ? 'data-rr="1"' : ""} ${on ? "checked" : ""}><span></span></label>`;
 
+const sideCustom = t => t.side.custom || !SIDE_PRESETS.some(([, nm]) => nm === t.side.name);
 function restRows(path, r, title, small, ph) {
   let h = `<div class="row"><div class="lbl">${title}<small>${small}</small></div>${togHTML(path + ".on", r.on)}</div>`;
   if (!r.on) return h;
@@ -789,9 +801,11 @@ function renderEdit() {
     <div class="sec">Second exercise</div><div class="group">
       <div class="row"><div class="lbl">Add a second exercise<small>Alternates with the first, e.g. side planks</small></div>${togHTML("side.on", t.side.on)}</div>
       ${t.side.on ? `<div class="row"><span class="bar" style="width:4px;align-self:stretch;border-radius:2px;background:var(--cool)"></span>
-        <input class="name-in" data-path="side.name" placeholder="Exercise B" value="${esc(t.side.name)}" maxlength="30" aria-label="Second exercise name">${durHTML("side.dur", t.side.dur)}</div>
-      ${t.repeat === 0 ? `<div class="row"><div class="lbl" style="color:var(--muted);font-size:14px">Once per round while repeating ∞</div></div>`
-        : `<div class="row"><div class="lbl">Rounds</div>${numHTML("side.repeat", t.side.repeat, 1, 99)}</div>`}
+        ${sideCustom(t) ? `<input class="name-in" data-path="side.name" placeholder="Exercise B" value="${esc(t.side.name)}" maxlength="30" aria-label="Second exercise name">`
+          : `<select class="sel" id="sidePick" aria-label="Second exercise" style="flex:1;min-width:0;max-width:none;text-overflow:ellipsis">${SIDE_PRESETS.map(([lbl, nm]) => `<option value="${esc(nm)}" ${t.side.name === nm ? "selected" : ""}>${esc(lbl)}</option>`).join("")}<option value="@custom">Other (type a name)…</option></select>`}</div>
+      <div class="row"><div class="lbl">Duration</div>${durHTML("side.dur", t.side.dur)}</div>
+      ${sideCustom(t) ? `<div class="row"><div class="lbl" style="font-size:14px;color:var(--muted)">Typed name</div><button class="txt-btn" id="sideList">Choose from list</button></div>` : ""}
+      <div class="row"><div class="lbl">Each round<small>${t.side.per === 2 ? "e.g. one per side" : "How many after each " + (t.roundName.trim() || "round").toLowerCase()}</small></div>${numHTML("side.per", t.side.per, 1, 6)}</div>
       ${restRows("side.rest", t.side.rest, "Rest after each", "Before the next round", t.side.name.trim() ? t.side.name.trim() + " rest" : "Exercise B rest")}` : ""}
     </div>`;
   } else {
@@ -847,6 +861,10 @@ $("#form").addEventListener("input", e => {
 });
 $("#form").addEventListener("change", e => {
   const el = e.target, box = el.closest(".dur");
+  if (el.id === "sidePick") {
+    if (el.value === "@custom") { draft.side.custom = true; draft.side.name = ""; } else { draft.side.custom = false; draft.side.name = el.value; }
+    return renderEdit();
+  }
   if (el.classList.contains("ni")) {
     const nb = el.closest(".num"), p = nb.dataset.path, v = numVal(nb);
     if (v != null) { if (p === "@count") resizeWork(v); else setPath(draft, p, v); }
@@ -872,6 +890,7 @@ $("#form").addEventListener("click", e => {
     else v = clamp(v + d, min, max);
     setPath(draft, p, v); return renderEdit();
   }
+  if (e.target.id === "sideList") { draft.side.custom = false; draft.side.name = SIDE_PRESETS[0][1]; return renderEdit(); }
   const ef = e.target.closest("[data-eff]");
   if (ef) { draft.effort = ef.dataset.eff; return renderEdit(); }
   const hb = e.target.closest("[data-hold]");
