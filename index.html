@@ -341,7 +341,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 /* =========================================================
    Utilities & storage
    ========================================================= */
-const VERSION = "2.0", BUILT = "5 Dec 2026";   // bump both with every release: shown under the app name and in Settings
+const VERSION = "2.1", BUILT = "6 Dec 2026";   // bump both with every release: shown under the app name and in Settings
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -403,9 +403,12 @@ function newTimer(type) {
   if (type === "interval") return { ...base, warmup: { on: false, dur: 300, name: "" }, cooldown: { on: false, dur: 300, name: "" },
     work: [{ name: "", dur: 40, rest: 20, restName: "" }], restAfterLast: false, sets: 1, setRest: { on: false, dur: 60, name: "", hold: false } };
   const between = { on: false, dur: 30, name: "", hold: false };
-  if (type === "countdown") return { ...base, duration: 60, repeat: 1, between };
+  if (type === "countdown") return { ...base, duration: 60, repeat: 1, between, roundName: "", side: newSide() };
   return { ...base, prepare: 0, hasTarget: false, target: 300, repeat: 1, between };
 }
+/* Countdown's optional second exercise (e.g. side planks after front planks): its own time, rounds and rest,
+   alternating with the main one */
+const newSide = () => ({ on: false, name: "", dur: 20, repeat: 3, rest: { on: true, dur: 30, name: "", hold: false } });
 function samples() {
   const tab = newTimer("interval");
   tab.name = "Tabata"; tab.work = Array.from({ length: 8 }, () => ({ name: "", dur: 20, rest: 10, restName: "" }));
@@ -421,6 +424,7 @@ function normalize(t) {
     n.work = (Array.isArray(t.work) && t.work.length ? t.work : [{}]).map(w => ({ name: "", dur: 40, rest: 20, restName: "", ...w }));
   }
   else n.between = { on: false, dur: 30, name: "", hold: false, ...t.between };
+  if (n.type === "countdown") { const d = newSide(); n.side = { ...d, ...t.side, rest: { ...d.rest, ...t.side?.rest } }; n.roundName = t.roundName || ""; }
   return n;
 }
 let timers = (store.get("cadence.timers", null) || samples()).map(normalize).filter(Boolean);
@@ -452,11 +456,29 @@ function buildPlan(t) {
       });
     }
     if (t.cooldown.on && t.cooldown.dur > 0) segs.push({ kind: "cool", label: t.cooldown.name || "Cool down", dur: t.cooldown.dur });
+  } else if (t.type === "countdown" && t.side?.on) {
+    /* two exercises, alternating: A1, rest, B1, B rest, A2 ... any extra rounds of either run at the end */
+    const n = t.repeat, sd = t.side, aRest = t.between.on ? t.between : null, bRest = sd.rest.on ? sd.rest : null;
+    const aName = t.roundName.trim() || "Exercise A", bName = sd.name.trim() || "Exercise B";
+    const A = k => ({ kind: "count", label: `${aName} ${k}`, dur: t.duration });
+    const B = k => ({ kind: "count", label: `${bName} ${k}`, dur: sd.dur, color: "var(--cool)" });
+    const rest = (r, label) => r ? restSegs(r, label) : [];
+    if (n === 0) {
+      loopFrom = segs.length;
+      segs.push(A("#"), ...rest(aRest, "Rest #"), B("#"), ...rest(bRest, `${bName} rest #`));
+    } else {
+      const items = [];
+      for (let k = 1; k <= Math.max(n, sd.repeat); k++) { if (k <= n) items.push(["a", k]); if (k <= sd.repeat) items.push(["b", k]); }
+      items.forEach(([w, k], x) => {
+        segs.push(w === "a" ? A(k) : B(k));
+        if (x < items.length - 1) segs.push(...(w === "a" ? rest(aRest, `Rest ${k}`) : rest(bRest, `${bName} rest ${k}`)));
+      });
+    }
   } else if (t.type === "countdown") {
-    const n = t.repeat, rr = t.between.on ? t.between : null;
-    if (n === 0) { loopFrom = segs.length; segs.push({ kind: "count", label: (t.name || "Round") + " #", dur: t.duration }); if (rr) segs.push(...restSegs(rr, "Rest")); }
+    const n = t.repeat, rr = t.between.on ? t.between : null, rn = t.roundName?.trim();
+    if (n === 0) { loopFrom = segs.length; segs.push({ kind: "count", label: (rn || t.name || "Round") + " #", dur: t.duration }); if (rr) segs.push(...restSegs(rr, "Rest")); }
     else for (let i = 0; i < n; i++) {
-      segs.push({ kind: "count", label: n > 1 ? `Round ${i + 1}` : (t.name || "Countdown"), dur: t.duration });
+      segs.push({ kind: "count", label: n > 1 ? `${rn || "Round"} ${i + 1}` : (rn || t.name || "Countdown"), dur: t.duration });
       if (rr && i < n - 1) segs.push(...restSegs(rr, "Rest"));
     }
   } else {
@@ -484,7 +506,8 @@ function summary(t) {
     const w = t.work, same = w.every(x => x.dur === w[0].dur && x.rest === w[0].rest);
     d = same ? `${w.length} × ${fmt(w[0].dur)}${w[0].rest ? " / " + fmt(w[0].rest) : ""}` : `${w.length} intervals`;
     if (t.sets > 1) d += ` · ${t.sets} sets`;
-  } else if (t.type === "countdown") d = fmt(t.duration) + (t.repeat === 0 ? " · repeat ∞" : t.repeat > 1 ? ` × ${t.repeat}` : "");
+  } else if (t.type === "countdown") d = fmt(t.duration) + (t.repeat === 0 ? " · repeat ∞" : t.repeat > 1 || t.side?.on ? ` × ${t.repeat}` : "")
+    + (t.side?.on ? ` + ${fmt(t.side.dur)}${t.repeat === 0 ? "" : ` × ${t.side.repeat}`}` : "");
   else d = t.hasTarget ? `to ${fmt(t.target)}` + (t.repeat === 0 ? " · repeat ∞" : t.repeat > 1 ? ` × ${t.repeat}` : "") : "Open-ended";
   return d + (tot != null && t.type !== "countdown" || (tot != null && t.repeat > 1) ? ` · ${fmtTotal(plan, tot)} total` : "");
 }
@@ -759,8 +782,18 @@ function renderEdit() {
   } else if (t.type === "countdown") {
     h += `<div class="sec">Countdown</div><div class="group">
       <div class="row"><div class="lbl">Duration</div>${durHTML("duration", t.duration)}</div>
-      <div class="row"><div class="lbl">Repeat<small>∞ runs until you stop it</small></div>${numHTML("repeat", t.repeat, 0, 99)}</div>
-      ${t.repeat !== 1 ? restRows("between", t.between, "Rest between rounds", "A breather before the next round", "Rest") : ""}</div>`;
+      <div class="row"><div class="lbl">${t.side.on ? "Rounds" : "Repeat"}<small>∞ runs until you stop it</small></div>${numHTML("repeat", t.repeat, 0, 99)}</div>
+      <div class="row"><span class="bar" style="width:4px;align-self:stretch;border-radius:2px;background:var(--count)"></span>
+        <input class="name-in" data-path="roundName" placeholder="${t.side.on ? "Exercise A" : "Round"} (optional name)" value="${esc(t.roundName)}" maxlength="30" aria-label="Round name"></div>
+      ${t.repeat !== 1 || t.side.on ? restRows("between", t.between, t.side.on ? "Rest after each" : "Rest between rounds", t.side.on ? "Before the second exercise" : "A breather before the next round", "Rest") : ""}</div>
+    <div class="sec">Second exercise</div><div class="group">
+      <div class="row"><div class="lbl">Add a second exercise<small>Alternates with the first, e.g. side planks</small></div>${togHTML("side.on", t.side.on)}</div>
+      ${t.side.on ? `<div class="row"><span class="bar" style="width:4px;align-self:stretch;border-radius:2px;background:var(--cool)"></span>
+        <input class="name-in" data-path="side.name" placeholder="Exercise B" value="${esc(t.side.name)}" maxlength="30" aria-label="Second exercise name">${durHTML("side.dur", t.side.dur)}</div>
+      ${t.repeat === 0 ? `<div class="row"><div class="lbl" style="color:var(--muted);font-size:14px">Once per round while repeating ∞</div></div>`
+        : `<div class="row"><div class="lbl">Rounds</div>${numHTML("side.repeat", t.side.repeat, 1, 99)}</div>`}
+      ${restRows("side.rest", t.side.rest, "Rest after each", "Before the next round", t.side.name.trim() ? t.side.name.trim() + " rest" : "Exercise B rest")}` : ""}
+    </div>`;
   } else {
     h += `<div class="sec">Count up</div><div class="group">
       <div class="row"><div class="lbl">Stop at a target</div>${togHTML("hasTarget", t.hasTarget)}</div>
@@ -1503,7 +1536,7 @@ const NUM = ["zero", "one", "two", "three", "four", "five"];
 function enterSeg(first, silent) {
   const s = seg();
   R.fired = new Set();
-  run.style.setProperty("--c", KIND_COLOR[s.kind]);
+  run.style.setProperty("--c", s.color || KIND_COLOR[s.kind]);
   $("#phase").textContent = segLabel(s);
   $("#runCount").textContent = workCount();
   const d = $("#digits"); d.classList.remove("pulse"); void d.offsetWidth; d.classList.add("pulse");

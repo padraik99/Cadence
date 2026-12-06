@@ -5,6 +5,7 @@ A clean, offline workout timer that runs in the browser and installs to your pho
 **Timer types**
 - **Intervals:** work intervals get a rest added after each one automatically. Rest after the last interval, warm-up, cool-down, sets and rest between sets are all optional.
 - **Countdown** and **Count up**: repeat a set number of times or forever.
+- Countdown can add a **second exercise** that alternates with the first, each with its own time, rounds and rest (e.g. Front plank 1, Rest 1, Side plank 1, Side plank rest 1, Front plank 2 …). Switch it off and it's a plain countdown again.
 
 **During a workout**
 - Large digits fill most of the screen; in the last minute only the seconds show, at double size.
