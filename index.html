@@ -121,6 +121,8 @@ input{font:inherit;color:inherit}
 .ivl .bar{width:4px;align-self:stretch;border-radius:2px;flex:none}
 .ivl .x{width:36px;height:36px;flex:none;border-radius:50%;color:var(--faint);display:grid;place-items:center}
 .ivl .x svg{width:16px;height:16px}
+.ivl .x.lr{width:32px;height:32px;font-size:10px;font-weight:700;letter-spacing:.5px;border:1px solid var(--line)}
+.ivl .x.lr.on{background:var(--text);color:var(--bg);border-color:var(--text)}
 .add{width:100%;padding:16px;border-radius:var(--r);border:1.5px dashed var(--line);color:var(--muted);font-weight:600;margin-top:4px}
 .danger{width:100%;padding:16px;border-radius:var(--r);color:#ff6b6b;background:var(--panel);border:1px solid var(--line);margin-top:26px;font-weight:600}
 .total{display:flex;justify-content:space-between;align-items:baseline;padding:18px 4px 0;color:var(--muted)}
@@ -341,7 +343,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 /* =========================================================
    Utilities & storage
    ========================================================= */
-const VERSION = "2.2", BUILT = "6 Dec 2026";   // bump both with every release: shown under the app name and in Settings
+const VERSION = "2.3", BUILT = "10 Dec 2026";   // bump both with every release: shown under the app name and in Settings
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -401,7 +403,7 @@ const saveSettings = () => store.set("cadence.settings", settings);
 function newTimer(type) {
   const base = { id: uid(), type, name: "", prepare: 10, voice: true, effort: "moderate" };
   if (type === "interval") return { ...base, warmup: { on: false, dur: 300, name: "" }, cooldown: { on: false, dur: 300, name: "" },
-    work: [{ name: "", dur: 40, rest: 20, restName: "" }], restAfterLast: false, sets: 1, setRest: { on: false, dur: 60, name: "", hold: false } };
+    work: [{ name: "", dur: 40, rest: 20, restName: "", sides: false, swap: 5 }], restAfterLast: false, sets: 1, setRest: { on: false, dur: 60, name: "", hold: false } };
   const between = { on: false, dur: 30, name: "", hold: false };
   if (type === "countdown") return { ...base, duration: 60, repeat: 1, between, roundName: "", side: newSide() };
   return { ...base, prepare: 0, hasTarget: false, target: 300, repeat: 1, between };
@@ -424,7 +426,7 @@ function normalize(t) {
   if (n.type === "interval") {
     n.warmup = { on: false, dur: 300, name: "", ...t.warmup }; n.cooldown = { on: false, dur: 300, name: "", ...t.cooldown };
     n.setRest = { on: false, dur: 60, name: "", hold: false, ...t.setRest };
-    n.work = (Array.isArray(t.work) && t.work.length ? t.work : [{}]).map(w => ({ name: "", dur: 40, rest: 20, restName: "", ...w }));
+    n.work = (Array.isArray(t.work) && t.work.length ? t.work : [{}]).map(w => ({ name: "", dur: 40, rest: 20, restName: "", sides: false, swap: 5, ...w }));
   }
   else n.between = { on: false, dur: 30, name: "", hold: false, ...t.between };
   if (n.type === "countdown") { const d = newSide(); n.side = { ...d, ...t.side, rest: { ...d.rest, ...t.side?.rest } }; if (!n.side.custom && !n.side.name.trim()) n.side.name = d.name; n.roundName = t.roundName || ""; }
@@ -447,6 +449,8 @@ function restSegs(r, fallback) {
   if (r.hold) return [{ kind: "rest", label: name, say: r.name || "Rest", cue: "Rest", dur: null, hold: true }, { kind: "prep", label: "Get set", dur: 3, auto: true }];
   return r.dur > 0 ? [{ kind: "rest", label: name, say: r.name || "Rest", cue: "Rest", dur: r.dur }] : [];
 }
+/* a rest takes the name of the exercise before it: "Front plank rest" (or "Rest 2" when the work is unnamed) */
+const restPh = (w, i) => w.name.trim() ? `${w.name.trim()} rest` : `Rest ${i + 1}`;
 function buildPlan(t) {
   const segs = [];
   if (t.prepare > 0) segs.push({ kind: "prep", label: "Get ready", dur: t.prepare });
@@ -457,10 +461,15 @@ function buildPlan(t) {
     for (let s = 0; s < sets; s++) {
       t.work.forEach((w, i) => {
         const setTag = sets > 1 ? `Set ${s + 1}/${sets}` : "";
-        segs.push({ kind: "work", label: w.name || `Work ${i + 1}`, say: `Work ${i + 1}` + (w.name ? `: ${w.name}` : ""), cue: "Work", dur: w.dur, sub: setTag });
+        const wName = w.name || `Work ${i + 1}`, wSay = `Work ${i + 1}` + (w.name ? `: ${w.name}` : "");
+        if (w.sides) {   // both sides: left, a short switch, right, then the usual rest
+          segs.push({ kind: "work", label: `${wName} · left`, say: `${wSay}, left side`, cue: "Left side", dur: w.dur, sub: setTag });
+          if (w.swap > 0) segs.push({ kind: "rest", label: "Switch sides", say: "Switch sides", cue: "Switch", dur: w.swap, sub: setTag });
+          segs.push({ kind: "work", label: `${wName} · right`, say: "Right side", cue: "Right side", dur: w.dur, sub: setTag });
+        } else segs.push({ kind: "work", label: wName, say: wSay, cue: "Work", dur: w.dur, sub: setTag });
         const lastInSet = i === n - 1, last = s === sets - 1 && lastInSet;
         if (lastInSet && !last && t.setRest.on) segs.push(...restSegs(t.setRest, "Set rest"));
-        else if (w.rest > 0 && (!last || t.restAfterLast)) segs.push({ kind: "rest", label: w.restName || `Rest ${i + 1}`, say: w.restName || "Rest", cue: "Rest", dur: w.rest, sub: setTag });
+        else if (w.rest > 0 && (!last || t.restAfterLast)) segs.push({ kind: "rest", label: w.restName || restPh(w, i), say: w.restName || "Rest", cue: "Rest", dur: w.rest, sub: setTag });
       });
     }
     if (t.cooldown.on && t.cooldown.dur > 0) segs.push({ kind: "cool", label: t.cooldown.name || "Cool down", dur: t.cooldown.dur });
@@ -731,7 +740,7 @@ function growWork(fn) {
   if (hidden && draft.work[draft.work.length - 1] !== oldLast) oldLast.rest = r;
 }
 function resizeWork(n) {
-  if (n > draft.work.length) growWork(r => { while (draft.work.length < n) { const l = draft.work[draft.work.length - 1]; draft.work.push({ name: "", dur: l.dur, rest: r, restName: "" }); } });
+  if (n > draft.work.length) growWork(r => { while (draft.work.length < n) { const l = draft.work[draft.work.length - 1]; draft.work.push({ name: "", dur: l.dur, rest: r, restName: "", sides: false, swap: l.swap || 5 }); } });
   else draft.work.length = n;
 }
 const PREP_STEPS = [0, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120];
@@ -778,15 +787,20 @@ function renderEdit() {
         <div class="row"><span class="bar" style="background:var(--work)"></span>
           <input class="name-in" data-path="work.${i}.name" placeholder="Work ${i + 1}" value="${esc(w.name)}" maxlength="30" aria-label="Work ${i + 1} name">
           ${durHTML(`work.${i}.dur`, w.dur)}
+          <button class="x lr${w.sides ? " on" : ""}" data-lr="${i}" aria-pressed="${!!w.sides}" aria-label="Both sides, left then right">L R</button>
           <button class="x" data-dup="${i}" aria-label="Duplicate interval ${i + 1}">${ICON.copy}</button>
 </div>
-        ${showRest ? `<div class="row"><span class="bar" style="background:var(--rest)"></span>
-          <input class="name-in" data-path="work.${i}.restName" placeholder="Rest ${i + 1}" value="${esc(w.restName)}" maxlength="30" aria-label="Rest ${i + 1} name">
+        ${w.sides ? `<div class="row"><span class="bar" style="background:var(--rest);opacity:.5"></span>
+          <div class="lbl" style="font-size:15px">Switch sides<small>Left, then right · each ${fmt(w.dur)}</small></div>${durHTML(`work.${i}.swap`, w.swap)}<span style="width:36px;flex:none"></span></div>` : ""}
+        ${showRest && w.rest === 0 ? `<div class="row"><span class="bar" style="background:var(--line)"></span>
+          <div class="lbl" style="color:var(--faint);font-size:14px">No rest</div><button class="txt-btn" data-addrest="${i}">Add rest</button>${delBtn}</div>`
+        : showRest ? `<div class="row"><span class="bar" style="background:var(--rest)"></span>
+          <input class="name-in" data-path="work.${i}.restName" placeholder="${esc(restPh(w, i))}" value="${esc(w.restName)}" maxlength="30" aria-label="Rest ${i + 1} name">
           ${durHTML(`work.${i}.rest`, w.rest)}${delBtn || '<span style="width:36px;flex:none"></span>'}</div>`
         : delBtn ? `<div class="row"><span class="bar" style="background:var(--line)"></span><div class="lbl" style="color:var(--faint);font-size:14px">Last interval · no rest after</div>${delBtn}</div>` : ""}
       </div>`;
     });
-    h += `<div style="display:flex;gap:10px"><button class="add" id="addIvl">+ Add interval</button>${t.work.length > 1 ? `<button class="add" id="dupAll">⧉ Duplicate all</button>` : ""}</div>`;
+    h += `<div style="display:flex;gap:10px"><button class="add" id="addIvl">+ Add work + rest</button>${t.work.length > 1 ? `<button class="add" id="dupAll">⧉ Duplicate all</button>` : ""}</div>`;
     h += `<div class="sec">Cool down</div><div class="group">
       <div class="row"><div class="lbl">Cool down</div>${togHTML("cooldown.on", t.cooldown.on)}</div>
       ${t.cooldown.on ? `<div class="row"><input class="name-in" data-path="cooldown.name" placeholder="Cool down" value="${esc(t.cooldown.name)}" maxlength="30">${durHTML("cooldown.dur", t.cooldown.dur)}</div>` : ""}
@@ -806,7 +820,7 @@ function renderEdit() {
       <div class="row"><div class="lbl">Duration</div>${durHTML("side.dur", t.side.dur)}</div>
       ${sideCustom(t) ? `<div class="row"><div class="lbl" style="font-size:14px;color:var(--muted)">Typed name</div><button class="txt-btn" id="sideList">Choose from list</button></div>` : ""}
       <div class="row"><div class="lbl">Each round<small>${t.side.per === 2 ? "e.g. one per side" : "How many after each " + (t.roundName.trim() || "round").toLowerCase()}</small></div>${numHTML("side.per", t.side.per, 1, 6)}</div>
-      ${restRows("side.rest", t.side.rest, "Rest after each", "Before the next round", t.side.name.trim() ? t.side.name.trim() + " rest" : "Exercise B rest")}` : ""}
+      ${restRows("side.rest", t.side.rest, "Rest after each", t.side.per > 1 ? "Between them too · off runs them back to back" : "Before the next round", t.side.name.trim() ? t.side.name.trim() + " rest" : "Exercise B rest")}` : ""}
     </div>`;
   } else {
     h += `<div class="sec">Count up</div><div class="group">
@@ -870,7 +884,7 @@ $("#form").addEventListener("change", e => {
     if (v != null) { if (p === "@count") resizeWork(v); else setPath(draft, p, v); }
     return renderEdit();
   }
-  if (box) return writeDur(box, readDur(box));
+  if (box) { writeDur(box, readDur(box)); if (readDur(box) === 0 && /^work\.\d+\.rest$/.test(box.dataset.path)) renderEdit(); return; }
   if (el.type === "checkbox") { setPath(draft, el.dataset.path, el.checked); if (el.dataset.rr) renderEdit(); }
 });
 $("#form").addEventListener("click", e => {
@@ -879,7 +893,9 @@ $("#form").addEventListener("click", e => {
     const box = st.closest(".dur"), cur = readDur(box), d = +st.dataset.step;
     const size = stepSize(d > 0 ? cur : Math.max(0, cur - 1));
     const v = clamp(d > 0 ? Math.floor(cur / size) * size + size : Math.ceil(cur / size) * size - size, 0, 999 * 60 + 59);
-    writeDur(box, v); setPath(draft, box.dataset.path, v); return updateTotal();
+    writeDur(box, v); setPath(draft, box.dataset.path, v);
+    if (v === 0 && /^work\.\d+\.rest$/.test(box.dataset.path)) return renderEdit();
+    return updateTotal();
   }
   const nb = e.target.closest(".num button");
   if (nb) {
@@ -904,6 +920,10 @@ $("#form").addEventListener("click", e => {
     const n = draft.work.length; if (n * 2 > 99) return toast("99 intervals max — try Sets instead");
     growWork(() => draft.work.push(...draft.work.map(w => ({ ...w })))); renderEdit(); return toast(`Added ${n} more intervals`);
   }
+  const lr = e.target.closest("[data-lr]");
+  if (lr) { const w = draft.work[+lr.dataset.lr]; w.sides = !w.sides; if (!(w.swap >= 0)) w.swap = 5; return renderEdit(); }
+  const ar = e.target.closest("[data-addrest]");
+  if (ar) { const i = +ar.dataset.addrest, other = draft.work.find((w, j) => j !== i && w.rest > 0); draft.work[i].rest = other ? other.rest : 10; return renderEdit(); }
   const del = e.target.closest("[data-del]");
   if (del) { draft.work.splice(+del.dataset.del, 1); return renderEdit(); }
   if (e.target.id === "addIvl") {
