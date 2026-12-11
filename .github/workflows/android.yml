@@ -1,7 +1,6 @@
 name: Android app
 
-# Builds Cadence.apk and attaches it to the "android" release:
-# https://github.com/padraik99/Cadence/releases/tag/android
+# Builds Cadence.apk and publishes it as a new release (latest: https://github.com/padraik99/Cadence/releases/latest)
 on:
   push:
     branches: [main]
@@ -41,15 +40,13 @@ jobs:
           CADENCE_KEY_PASSWORD: ${{ secrets.CADENCE_KEY_PASSWORD }}
         run: gradle --no-daemon assembleRelease
 
-      - name: Publish to the release
+      - name: Publish a release
+        # one release per build, tagged with the app's version (v1.0.<run number>), so Obtainium sees each update
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk Cadence.apk
-          notes="Download **Cadence.apk** below and open it to install or update. Build ${{ github.run_number }} · ${GITHUB_SHA::7}"
-          if gh release view android >/dev/null 2>&1; then
-            gh release edit android --notes "$notes"
-          else
-            gh release create android --title "Cadence for Android" --notes "$notes" --latest
-          fi
-          gh release upload android Cadence.apk --clobber
+          tag="v1.0.${{ github.run_number }}"
+          gh release create "$tag" Cadence.apk --target "$GITHUB_SHA" --latest \
+            --title "Cadence for Android $tag" \
+            --notes "Download **Cadence.apk** below and open it to install or update. Or add https://github.com/padraik99/Cadence to Obtainium. Built from ${GITHUB_SHA::7}."

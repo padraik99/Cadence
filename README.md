@@ -56,6 +56,6 @@ Downloaded on demand, not included in this repo:
 - Voice cues duck other apps' music instead of pausing it. The phone voice is Android's own text-to-speech; the natural voices work as on the web.
 - Timers don't carry over from the browser by themselves: in the browser, Settings → **Export**; in the app, Settings → **Import**.
 
-**Install:** download `Cadence.apk` from the [android release](https://github.com/padraik99/Cadence/releases/tag/android) on the phone and open it (allow your browser or Files app to install apps when asked). Updates install the same way, over the top, keeping your timers.
+**Install:** add `https://github.com/padraik99/Cadence` to [Obtainium](https://github.com/ImranR98/Obtainium), which installs it and picks up each new build. Or download `Cadence.apk` from the [latest release](https://github.com/padraik99/Cadence/releases/latest) and open it (allow your browser or Files app to install apps when asked). Updates install over the top, keeping your timers.
 
-**Build:** GitHub Actions (`.github/workflows/android.yml`) builds it on every push to `android/` and replaces the APK on that release. It's signed with `android/cadence.p12`; the key's password is the `CADENCE_KEY_PASSWORD` repository secret. Every build must use that same key, or the phone refuses it as an update.
+**Build:** GitHub Actions (`.github/workflows/android.yml`) builds it on every push to `android/` and publishes it as a new release, tagged with the app's version (`v1.0.<build number>`). It's signed with `android/cadence.p12`; the key's password is the `CADENCE_KEY_PASSWORD` repository secret. Every build must use that same key, or the phone refuses it as an update.
