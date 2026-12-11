@@ -24,6 +24,7 @@ A clean, offline workout timer that runs in the browser and installs to your pho
 **Managing timers**
 - Name each interval, or leave it blank for automatic numbering.
 - Duplicate an interval or the whole list.
+- Reorder intervals by dragging the ⠿ grip; each rest moves with its work, and unnamed steps renumber themselves. **Lock order** hides the grips once it's settled (remembered per timer).
 - Swipe a timer left to delete it or right to duplicate it.
 - Hold a timer for a moment, then drag to reorder the list.
 - Turn voice guidance off for a single timer in its editor (chimes and pips still play), or tap the speaker button during a workout to mute or unmute it for that run.

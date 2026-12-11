@@ -117,6 +117,17 @@ input{font:inherit;color:inherit}
 .tog input:checked+span{background:var(--rest)}
 .tog input:checked+span::after{transform:translateX(20px)}
 .ivl{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);margin:10px 0;overflow:hidden}
+/* reordering intervals: drag by the grip; the lock hides the grips once the order is settled */
+.ivl .grip{width:26px;margin-left:-6px;align-self:stretch;flex:none;display:grid;place-items:center;color:var(--work);touch-action:none;cursor:grab}
+.ivl .grip svg{width:20px;height:20px}
+/* the work row holds grip, name, time, L R and copy: tighter spacing leaves the name room */
+.ivl .row:first-child{gap:6px;padding-left:10px;padding-right:8px}
+.ivl .row:first-child .step{width:32px}
+.ivl.lift{position:relative;z-index:3;transition:none!important;box-shadow:0 14px 34px rgba(0,0,0,.35)}
+.ivl.shift{transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+.ivlbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 4px -2px;color:var(--muted);font-size:14px}
+.ivlbar button{display:flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:18px;border:1px solid var(--line);color:var(--text);font-weight:600;font-size:14px}
+.ivlbar button svg{width:16px;height:16px}
 .ivl .row{min-height:52px}
 .ivl .bar{width:4px;align-self:stretch;border-radius:2px;flex:none}
 .ivl .x{width:36px;height:36px;flex:none;border-radius:50%;color:var(--faint);display:grid;place-items:center}
@@ -367,7 +378,7 @@ if (NATIVE && !("speechSynthesis" in window)) {
 /* =========================================================
    Utilities & storage
    ========================================================= */
-const VERSION = "2.6", BUILT = "11 Dec 2026";   // bump both with every release: shown under the app name and in Settings
+const VERSION = "2.7", BUILT = "11 Dec 2026";   // bump both with every release: shown under the app name and in Settings
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -395,6 +406,9 @@ function toast(msg) {
 }
 
 const ICON = {
+  grip:  '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></svg>',
+  lock:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+  unlock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg>',
   play:  '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>',
   pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4.2" height="16" rx="1.2"/><rect x="13.8" y="4" width="4.2" height="16" rx="1.2"/></svg>',
   prev:  '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5.5v13a.8.8 0 0 1-1.25.66L9.5 12.66a.8.8 0 0 1 0-1.32l9.25-6.5A.8.8 0 0 1 20 5.5z"/></svg>',
@@ -767,6 +781,56 @@ function resizeWork(n) {
   if (n > draft.work.length) growWork(r => { while (draft.work.length < n) { const l = draft.work[draft.work.length - 1]; draft.work.push({ name: "", dur: l.dur, rest: r, restName: "", sides: false, swap: l.swap || 5 }); } });
   else draft.work.length = n;
 }
+/* ---- reorder intervals in the editor: press the grip and drag. Cards differ in height (both sides, no rest),
+   so each one is measured. The rest travels with its work; unnamed steps renumber themselves. ---- */
+let idg = null;
+$("#form").addEventListener("pointerdown", e => {
+  const g = e.target.closest("[data-grip]"); if (!g || idg) return;
+  e.preventDefault();
+  const cards = [...$("#form").querySelectorAll(".ivl[data-i]")], from = +g.dataset.grip, sc = $("#edit .scroll");
+  const rects = cards.map(c => c.getBoundingClientRect());
+  const gap = rects.length > 1 ? rects[1].top - rects[0].bottom : 10;
+  idg = { id: e.pointerId, cards, from, to: from, rects, h: rects[from].height + gap, y0: e.clientY, y: e.clientY, sc, sc0: sc.scrollTop };
+  try { g.setPointerCapture(e.pointerId); } catch {}
+  cards[from].classList.add("lift"); cards.forEach((c, i) => i !== from && c.classList.add("shift"));
+  buzz(25); ivlScroll();
+});
+$("#form").addEventListener("touchmove", e => { if (idg && e.cancelable) e.preventDefault(); }, { passive: false });
+addEventListener("pointermove", e => { if (idg && e.pointerId === idg.id) ivlMove(e.clientY); });
+const ivlUp = e => { if (idg && e.pointerId === idg.id) ivlDrop(); };
+addEventListener("pointerup", ivlUp); addEventListener("pointercancel", ivlUp);
+function ivlMove(y) {
+  const d = idg; d.y = y;
+  const off = y - d.y0 + (d.sc.scrollTop - d.sc0), r = d.rects[d.from], mid = r.top + r.height / 2 + off;
+  d.cards[d.from].style.transform = `translateY(${off}px)`;
+  let to = d.from;
+  d.rects.forEach((q, j) => { const m = q.top + q.height / 2; if (j > d.from && mid > m) to = j; if (j < d.from && mid < m && to >= d.from) to = j; });
+  if (to === d.to) return;
+  d.to = to; buzz(8);
+  d.cards.forEach((c, i) => {
+    if (i === d.from) return;
+    const sh = d.from < to && i > d.from && i <= to ? -d.h : d.from > to && i < d.from && i >= to ? d.h : 0;
+    c.style.transform = sh ? `translateY(${sh}px)` : "";
+  });
+}
+function ivlScroll() {
+  if (!idg) return;
+  const r = idg.sc.getBoundingClientRect(), edge = 80;
+  const v = idg.y < r.top + edge ? -(r.top + edge - idg.y) / 4 : idg.y > r.bottom - edge - 90 ? (idg.y - (r.bottom - edge - 90)) / 4 : 0;
+  if (v) { const b = idg.sc.scrollTop; idg.sc.scrollTop += clamp(v, -18, 18); if (idg.sc.scrollTop !== b) ivlMove(idg.y); }
+  requestAnimationFrame(ivlScroll);
+}
+function ivlDrop() {
+  const d = idg; idg = null;
+  if (d.to !== d.from) {
+    const w = draft.work, n = w.length, oldLast = w[n - 1], hidden = !restShown(draft, n - 1);
+    const [m] = w.splice(d.from, 1); w.splice(d.to, 0, m);
+    // the last step's rest is hidden; if a different step is now last, the old last one shows the rest it hid
+    if (hidden && w[n - 1] !== oldLast) oldLast.rest = w[n - 1].rest;
+    toast(`Moved to ${d.to + 1}`);
+  }
+  renderEdit();
+}
 const PREP_STEPS = [0, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120];
 const togHTML = (path, on, rerender = true) =>
   `<label class="tog"><input type="checkbox" data-path="${path}" ${rerender ? 'data-rr="1"' : ""} ${on ? "checked" : ""}><span></span></label>`;
@@ -804,11 +868,14 @@ function renderEdit() {
       <div class="row"><div class="lbl">Sets<small>Repeat the whole block</small></div>${numHTML("sets", t.sets, 1, 20)}</div>
       ${t.sets > 1 ? restRows("setRest", t.setRest, "Rest between sets", "Replaces the last rest of each set", "Set rest") : ""}
       <div class="row"><div class="lbl">Rest after last interval</div>${togHTML("restAfterLast", t.restAfterLast)}</div></div>`;
+    const canDrag = t.work.length > 1 && !t.orderLock;
+    if (t.work.length > 1) h += `<div class="ivlbar"><span>${t.orderLock ? "Order locked" : "Drag ⠿ to reorder"}</span>
+      <button id="ivlLock" aria-pressed="${!!t.orderLock}">${t.orderLock ? ICON.lock + "Unlock" : ICON.unlock + "Lock order"}</button></div>`;
     t.work.forEach((w, i) => {
       const last = i === t.work.length - 1, showRest = !last || t.restAfterLast || t.sets > 1;
       const delBtn = t.work.length > 1 ? `<button class="x" data-del="${i}" aria-label="Remove interval ${i + 1}">${ICON.x}</button>` : "";
-      h += `<div class="ivl">
-        <div class="row"><span class="bar" style="background:var(--work)"></span>
+      h += `<div class="ivl" data-i="${i}">
+        <div class="row">${canDrag ? `<span class="grip" data-grip="${i}" aria-label="Drag to move interval ${i + 1}">${ICON.grip}</span>` : `<span class="bar" style="background:var(--work)"></span>`}
           <input class="name-in" data-path="work.${i}.name" placeholder="Work ${i + 1}" value="${esc(w.name)}" maxlength="30" aria-label="Work ${i + 1} name">
           ${durHTML(`work.${i}.dur`, w.dur)}
           <button class="x lr${w.sides ? " on" : ""}" data-lr="${i}" aria-pressed="${!!w.sides}" aria-label="Both sides, left then right">L R</button>
@@ -944,6 +1011,7 @@ $("#form").addEventListener("click", e => {
     const n = draft.work.length; if (n * 2 > 99) return toast("99 intervals max — try Sets instead");
     growWork(() => draft.work.push(...draft.work.map(w => ({ ...w })))); renderEdit(); return toast(`Added ${n} more intervals`);
   }
+  if (e.target.closest("#ivlLock")) { draft.orderLock = !draft.orderLock; renderEdit(); return toast(draft.orderLock ? "Order locked" : "Drag ⠿ to reorder"); }
   const lr = e.target.closest("[data-lr]");
   if (lr) { const w = draft.work[+lr.dataset.lr]; w.sides = !w.sides; if (!(w.swap >= 0)) w.swap = 5; return renderEdit(); }
   const ar = e.target.closest("[data-addrest]");
