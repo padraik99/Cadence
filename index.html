@@ -343,7 +343,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 /* =========================================================
    Utilities & storage
    ========================================================= */
-const VERSION = "2.3", BUILT = "10 Dec 2026";   // bump both with every release: shown under the app name and in Settings
+const VERSION = "2.4", BUILT = "11 Dec 2026";   // bump both with every release: shown under the app name and in Settings
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -1106,9 +1106,16 @@ const voiceWanted = () => R ? !R.quiet : settings.voice;
    the audio engine's state, each line spoken and how). Settings > Background report shows it, to copy and share. */
 const TRACE_KEY = "cadence.trace";
 let trace = null;
-function traceStart(t, resumed) {
-  trace = { name: t.name || defaultName(t), at: Date.now(), resumed: !!resumed, ev: [] };
-  tr(resumed ? "reopened after the phone closed the app" : "start", ac ? "audio " + ac.state : "");
+function traceStart(t, resumed, sn) {
+  const name = t.name || defaultName(t), old = resumed && store.get(TRACE_KEY, null);
+  /* reopened after the phone closed the app: carry on the same report, so what led up to it isn't lost */
+  if (old && old.name === name && Date.now() - old.at < 6 * 3600e3) { trace = old; trace.resumed = true; }
+  else trace = { name, at: Date.now(), resumed: !!resumed, ev: [] };
+  const audio = ac ? "audio " + ac.state : "";
+  if (!resumed) return tr("start", audio);
+  const ago = sn?.at ? Math.round((Date.now() - sn.at) / 1000) : null;
+  tr("reopened after the phone closed the app" + (document.wasDiscarded ? " (the browser discarded the tab)" : ""),
+    [ago != null ? `last ran ${fmt(ago)} before this` : "", audio].filter(Boolean).join(" · "));
 }
 function tr(e, more = "") {
   if (!trace) return;
@@ -1428,7 +1435,7 @@ function startRun(t, mode = "push", from, quiet = !(settings.voice && t.voice !=
   ensureAudio();
   from = from || (mode === "replace" ? "list" : document.querySelector(".view.on")?.id || "list");
   const plan = buildPlan(t);
-  traceStart(t, resume && resume.running === true);
+  traceStart(t, resume && resume.running === true, resume);
   const me = R = { t, plan, i: 0, el: 0, running: true, last: Date.now(), fired: new Set(), cycle: 1, done: false, startedAt: Date.now(), active: 0, from,
     started: false, doneLine: doneLine(t), quiet };
   renderVoiceBtn();
@@ -1815,7 +1822,7 @@ function renderLog() {
 function traceText() {
   const t = store.get(TRACE_KEY, null); if (!t) return "";
   const t0 = t.ev[0]?.[0] || t.at, rel = ms => { const x = Math.max(0, Math.round((ms - t0) / 1000)); return `+${Math.floor(x / 60)}:${pad(x % 60)}`; };
-  return [`Cadence ${VERSION} · ${t.name} · ${new Date(t.at).toLocaleString()}`, navigator.userAgent, `voice: ${settings.voiceMode === "natural" ? "natural " + settings.nvVoice : "phone"} · volume ${Math.round(settings.volume * 100)}%`, "",
+  return [`Cadence ${VERSION} · ${t.name} · ${new Date(t.at).toLocaleString()}`, navigator.userAgent, `voice: ${settings.voiceMode === "natural" ? "natural " + settings.nvVoice : "phone"} · volume ${Math.round(settings.volume * 100)}%` + (navigator.deviceMemory ? ` · memory ~${navigator.deviceMemory} GB` : ""), "",
     ...t.ev.map(([ms, vis, e, seg]) => `${rel(ms)}  ${vis}  ${e}${seg ? "  [" + seg + "]" : ""}`)].join("\n");
 }
 function showTrace() {
