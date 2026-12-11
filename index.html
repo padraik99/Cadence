@@ -206,6 +206,8 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 .hold circle{fill:none;stroke:#fff;stroke-width:3;stroke-dasharray:132;stroke-dashoffset:132}
 .hold.charging circle{transition:stroke-dashoffset .7s linear;stroke-dashoffset:0}
 #run .stage{position:relative;z-index:1;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 12px;min-height:0}
+/* with "Tap the timer to pause" on, only this panel is the button; the outline shows where it is */
+#run.tapzone .stage{margin:10px 16px 12px;border:1px solid rgba(255,255,255,.1);border-radius:28px;background:rgba(255,255,255,.02)}
 #phase{font-size:clamp(22px,6.5vw,46px);font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--c);text-align:center;max-width:100%;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color .4s}
 #digits{font-weight:250;font-variant-numeric:tabular-nums;letter-spacing:-.04em;line-height:.9;font-size:min(33vw,52vh);margin:2vh 0;white-space:nowrap;
@@ -226,7 +228,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 .ctrls .main{width:88px;height:88px;background:#fff;color:#000}
 .ctrls .main svg{width:34px;height:34px}
 #run.paused #digits,#run.prepping #digits{opacity:.6}
-#run.paused #phase::after{content:" · paused";color:rgba(255,255,255,.55)}
+#run.paused #phase::after{content:"paused";display:block;font-size:.55em;margin-top:.4em;color:rgba(255,255,255,.55)}
 .done{position:absolute;inset:0;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(0,0,0,.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);text-align:center;padding:24px}
 .done.on{display:flex;animation:fade .4s}
 .done .big{font-size:clamp(34px,9vw,64px);font-weight:700;letter-spacing:-.02em}
@@ -365,7 +367,7 @@ if (NATIVE && !("speechSynthesis" in window)) {
 /* =========================================================
    Utilities & storage
    ========================================================= */
-const VERSION = "2.5", BUILT = "11 Dec 2026";   // bump both with every release: shown under the app name and in Settings
+const VERSION = "2.6", BUILT = "11 Dec 2026";   // bump both with every release: shown under the app name and in Settings
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -1002,7 +1004,7 @@ function renderSettings() {
   </div>
   <div class="note">Already playing music in Spotify, Apple Music or a podcast app? Leave it running; timer sounds play over it.</div>
   <div class="sec">During a workout</div><div class="group">
-    <div class="row"><div class="lbl">Tap anywhere to pause<small>The whole screen acts as the button</small></div>${togHTML("tapAnywhere", s.tapAnywhere, false)}</div>
+    <div class="row"><div class="lbl">Tap the timer to pause<small>The outlined middle of the screen acts as the button</small></div>${togHTML("tapAnywhere", s.tapAnywhere, false)}</div>
     <div class="row"><div class="lbl">Vibration</div>${togHTML("haptics", s.haptics, false)}</div>
     <div class="row"><div class="lbl">Keep screen on</div>${togHTML("keepAwake", s.keepAwake, false)}</div>
   </div>
@@ -1726,6 +1728,7 @@ function skip(d) {
 }
 function renderBottom() {
   const b = $("#runBottom");
+  run.classList.toggle("tapzone", !!(settings.tapAnywhere && R && R.started && !R.done && !R.needsTap));
   if (!R || R.done) { b.innerHTML = ""; return; }
   if (!R.started) { b.innerHTML = `<div class="hint">Tap to start now · the phone voice covers any line that isn't ready</div>`; return; }
   const paused = !R.running;
@@ -1733,15 +1736,15 @@ function renderBottom() {
   const ext = extendable(seg()) && !paused ? `<div class="ctrls"><button class="ext" data-act="ext" aria-label="Add ${EXT_SEC} seconds of rest">+${EXT_SEC} s</button></div>` : "";
   if (seg().hold && !paused) {
     b.innerHTML = `<div class="ctrls"><button class="main" data-act="next" aria-label="I'm ready">${ICON.play}</button></div>
-      <div class="hint">${settings.tapAnywhere ? "Tap anywhere when you're ready" : "Tap ▶ when you're ready"}</div>`;
+      <div class="hint">${settings.tapAnywhere ? "Tap the timer when you're ready" : "Tap ▶ when you're ready"}</div>`;
     return;
   }
-  if (settings.tapAnywhere && !paused) { b.innerHTML = `${ext}<div class="hint">Tap anywhere to pause</div>`; return; }
+  if (settings.tapAnywhere && !paused) { b.innerHTML = `${ext}<div class="hint">Tap the timer to pause</div>`; return; }
   b.innerHTML = `${ext}<div class="ctrls">
     <button data-act="prev" aria-label="Previous">${ICON.prev}</button>
     <button class="main" data-act="toggle" aria-label="${paused ? "Resume" : "Pause"}">${paused ? ICON.play : ICON.pause}</button>
     <button data-act="next" aria-label="Skip">${ICON.next}</button></div>
-    ${paused && settings.tapAnywhere ? `<div class="hint">Tap anywhere to resume · hold ✕ to end</div>` : paused ? `<div class="hint">Hold ✕ to end</div>` : ""}`;
+    ${paused && settings.tapAnywhere ? `<div class="hint">Tap the timer to resume · hold ✕ to end</div>` : paused ? `<div class="hint">Hold ✕ to end</div>` : ""}`;
 }
 run.addEventListener("pointerdown", e => {
   if (!R || R.done) return;
@@ -1750,7 +1753,7 @@ run.addEventListener("pointerdown", e => {
   if (!R.started) { e.preventDefault(); return R.go(); }
   if (R.needsTap) { e.preventDefault(); return wakeSound(); }
   if (Date.now() - (R.shownAt || 0) < 700) return;   // the tap that brought the app back isn't a pause
-  if (!settings.tapAnywhere) return;
+  if (!settings.tapAnywhere || !e.target.closest(".stage")) return;   // only the timer panel pauses, not the edges or near the buttons
   e.preventDefault();
   if (seg().hold && R.running) advance(0); else togglePause();
 });

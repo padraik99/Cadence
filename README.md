@@ -9,7 +9,7 @@ A clean, offline workout timer that runs in the browser and installs to your pho
 
 **During a workout**
 - Large digits fill most of the screen; in the last minute only the seconds show, at double size.
-- Tap anywhere to pause or resume. Hold ✕ to end, so a stray tap can't stop the workout.
+- Tap the timer (the outlined middle of the screen) to pause or resume; the edges and the area around the buttons don't pause it. Hold ✕ to end, so a stray tap can't stop the workout.
 - Voice guidance ("Begin. Burpees", "Relax for 20 seconds", "Rest in three… two… one"), with a choice of voice, pace and tone.
 - Chimes, vibration and keep-screen-on. Sounds play over your own music.
 - **+15 s** button during a timed rest, for when you're not ready yet.
