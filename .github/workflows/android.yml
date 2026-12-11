@@ -1,0 +1,55 @@
+name: Android app
+
+# Builds Cadence.apk and attaches it to the "android" release:
+# https://github.com/padraik99/Cadence/releases/tag/android
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Check the signing password is set
+        env:
+          CADENCE_KEY_PASSWORD: ${{ secrets.CADENCE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$CADENCE_KEY_PASSWORD" ]; then
+            echo "::error::Add the CADENCE_KEY_PASSWORD secret: repository Settings > Secrets and variables > Actions > New repository secret"
+            exit 1
+          fi
+
+      - name: Build
+        working-directory: android
+        env:
+          CADENCE_KEY_PASSWORD: ${{ secrets.CADENCE_KEY_PASSWORD }}
+        run: gradle --no-daemon assembleRelease
+
+      - name: Publish to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk Cadence.apk
+          notes="Download **Cadence.apk** below and open it to install or update. Build ${{ github.run_number }} · ${GITHUB_SHA::7}"
+          if gh release view android >/dev/null 2>&1; then
+            gh release edit android --notes "$notes"
+          else
+            gh release create android --title "Cadence for Android" --notes "$notes" --latest
+          fi
+          gh release upload android Cadence.apk --clobber

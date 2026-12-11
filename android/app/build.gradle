@@ -1,0 +1,40 @@
+plugins { id 'com.android.application' }
+
+// Built by GitHub Actions (.github/workflows/android.yml). The signing key is cadence.p12; its password is the
+// CADENCE_KEY_PASSWORD repository secret. Every build must use the same key, or the phone won't install it as an update.
+def runNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
+android {
+    namespace 'io.github.padraik99.cadence'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.github.padraik99.cadence'
+        minSdk 26
+        targetSdk 34
+        versionCode runNumber
+        versionName "1.0.${runNumber}"
+    }
+    signingConfigs {
+        release {
+            storeFile rootProject.file('cadence.p12')
+            storeType 'pkcs12'
+            storePassword System.getenv('CADENCE_KEY_PASSWORD')
+            keyAlias 'cadence'
+            keyPassword System.getenv('CADENCE_KEY_PASSWORD')
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}

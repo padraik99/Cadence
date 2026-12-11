@@ -47,3 +47,15 @@ Settings → Voice quality → **Natural** swaps the phone's built-in voice for 
 Downloaded on demand, not included in this repo:
 - Voice models from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices). Each has its own licence (see its `MODEL_CARD`).
 - [onnxruntime-web](https://www.npmjs.com/package/onnxruntime-web) (MIT) and [piper-wasm](https://www.npmjs.com/package/@diffusionstudio/piper-wasm), which contains espeak-ng (GPL-3.0), from jsDelivr.
+
+## Android app
+`android/` is a small native app that runs Cadence reliably on Android. A browser tab can be closed by the phone mid-workout; the app can't be.
+
+- It shows the live site (cached for offline use) in a WebView, so web updates reach it without reinstalling.
+- During a workout a foreground service shows a notification with the current step, a countdown, **Pause** and **Skip**. Android treats it like a music player and keeps it running with another app in front or the screen off.
+- Voice cues duck other apps' music instead of pausing it. The phone voice is Android's own text-to-speech; the natural voices work as on the web.
+- Timers don't carry over from the browser by themselves: in the browser, Settings → **Export**; in the app, Settings → **Import**.
+
+**Install:** download `Cadence.apk` from the [android release](https://github.com/padraik99/Cadence/releases/tag/android) on the phone and open it (allow your browser or Files app to install apps when asked). Updates install the same way, over the top, keeping your timers.
+
+**Build:** GitHub Actions (`.github/workflows/android.yml`) builds it on every push to `android/` and replaces the APK on that release. It's signed with `android/cadence.p12`; the key's password is the `CADENCE_KEY_PASSWORD` repository secret. Every build must use that same key, or the phone refuses it as an update.

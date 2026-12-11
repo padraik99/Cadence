@@ -339,11 +339,33 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 <input type="file" id="musicPick" accept="audio/*" multiple hidden>
 
 <script>
+/* =========================================================
+   Android app: the native shell (android/) adds window.CadenceNative. Its WebView has no speechSynthesis,
+   so the phone voice goes through Android's own text-to-speech, which also ducks other apps' music.
+   ========================================================= */
+const NATIVE = window.CadenceNative || null;
+if (NATIVE && !("speechSynthesis" in window)) {
+  const pending = {}; let nextId = 0;
+  window.SpeechSynthesisUtterance = function (text) { Object.assign(this, { text, lang: "en-GB", voice: null, rate: 1, pitch: 1, volume: 1 }); };
+  window.speechSynthesis = {
+    onvoiceschanged: null,
+    getVoices() { try { return JSON.parse(NATIVE.voices()); } catch { return []; } },
+    speak(u) { const id = ++nextId; pending[id] = u; NATIVE.speak(id, String(u.text), u.voice ? u.voice.voiceURI : "", +u.rate || 1, +u.pitch || 1, u.volume == null ? 1 : +u.volume); },
+    cancel() { NATIVE.stopSpeaking(); }
+  };
+  window.__cadenceTTS = (id, ev, err) => {
+    const u = pending[id]; if (!u) return;
+    if (ev === "start") return u.onstart && u.onstart();
+    delete pending[id];
+    if (ev === "error") u.onerror && u.onerror({ error: err || "error" }); else u.onend && u.onend();
+  };
+  window.__cadenceVoices = () => speechSynthesis.onvoiceschanged && speechSynthesis.onvoiceschanged();
+}
 "use strict";
 /* =========================================================
    Utilities & storage
    ========================================================= */
-const VERSION = "2.4", BUILT = "11 Dec 2026";   // bump both with every release: shown under the app name and in Settings
+const VERSION = "2.5", BUILT = "11 Dec 2026";   // bump both with every release: shown under the app name and in Settings
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -1389,12 +1411,14 @@ function hookMusic() {
 function musicPlay() { if (!playlist.length) return; ensureAudio(); hookMusic(); musicEl.play().catch(() => {}); }
 function musicPause() { musicEl.pause(); }
 function duck(sec, hold) {
+  if (NATIVE) { NATIVE.duck(true); if (!hold) { clearTimeout(nativeDuckT); nativeDuckT = setTimeout(() => NATIVE.duck(false), sec * 1000); } }
   if (!musicGain) return;
   musicGain.gain.setTargetAtTime(0.22, ac.currentTime, 0.08);
   clearTimeout(unduckT);
   if (!hold) unduckT = setTimeout(unduck, sec * 1000);
 }
-function unduck() { if (musicGain) musicGain.gain.setTargetAtTime(1, ac.currentTime, 0.4); }
+let nativeDuckT = null;
+function unduck() { if (NATIVE) { clearTimeout(nativeDuckT); NATIVE.duck(false); } if (musicGain) musicGain.gain.setTargetAtTime(1, ac.currentTime, 0.4); }
 
 /* ---- headphone detection (best effort) ---- */
 let outCount = null;
@@ -1664,7 +1688,7 @@ function advance(carry = 0) {
 }
 function finish() {
   R.done = true; R.running = false;
-  logRun(true); snapClear(); tr("finished"); traceSave();
+  logRun(true); snapClear(); tr("finished"); traceSave(); nativeSync();
   sfx.finish(); speak(R.doneLine, 900); buzz([300, 120, 300, 120, 600]);
   dropWake(); musicPause(); unduck();
   $("#digits").textContent = "0"; $("#digits").className = "short"; $("#bar").style.width = "100%"; $("#fill").style.height = "100%";
@@ -1752,7 +1776,7 @@ function teardownRun() {
   dropWake(); musicPause(); unduck();
   run.classList.remove("paused", "prepping");
   logRun(false); snapClear(); if (R && !R.done) { tr("ended"); traceSave(); } trace = null;
-  const from = R?.from || "list"; R = null; return from;
+  const from = R?.from || "list"; R = null; nativeSync(); return from;
 }
 /* Back during a workout: first press pauses, second press leaves */
 function runBack() {
@@ -1836,6 +1860,7 @@ function showTrace() {
   $("#logScrim").classList.add("on"); $("#logSheet").scrollTop = 0; replaceLayer(() => $("#logScrim").classList.remove("on"));
   const cp = $("#copyTrace");
   if (cp) cp.onclick = async () => {
+    if (NATIVE) { NATIVE.copy(txt); return toast("Copied"); }
     try { await navigator.clipboard.writeText(txt); toast("Copied"); }
     catch { const r = document.createRange(); r.selectNodeContents($("#traceTxt")); getSelection().removeAllRanges(); getSelection().addRange(r); toast("Selected — copy it from the menu"); }
   };
@@ -1852,7 +1877,21 @@ function snapSave() {
   if (!R || !R.started || R.done) return;
   R.saved = Date.now(); traceSave();
   store.set(SNAP_KEY, { t: R.t, i: R.i, el: R.el, cycle: R.cycle, active: R.active, startedAt: R.startedAt, quiet: R.quiet, running: R.running, at: R.last });
+  nativeSync();
 }
+/* Android app: keep the notification (and the service that stops Android closing the app) in step with the workout */
+let nativeKey = "";
+function nativeSync() {
+  if (!NATIVE) return;
+  if (!R || !R.started || R.done) { if (nativeKey) { nativeKey = ""; NATIVE.runStop(); } return; }
+  const s = seg(), n = segAt(1), paused = !R.running;
+  const st = { title: R.t.name || defaultName(R.t), label: segLabel(s), next: s.hold ? "Tap when you're ready" : n ? "Next · " + segLabel(n.s, n.cycle) : "Final interval",
+    endsAt: !paused && s.dur != null ? Math.round(Date.now() + (s.dur - R.el) * 1000) : 0, paused };
+  const key = [st.label, st.next, paused, Math.round(st.endsAt / 1000)].join("|");
+  if (key !== nativeKey) { nativeKey = key; NATIVE.runState(JSON.stringify(st)); }
+}
+/* the notification's Pause / Skip buttons */
+window.cadenceCmd = c => { if (c === "pause") togglePause(); else if (c === "skip") skip(1); nativeSync(); };
 function snapClear() { try { localStorage.removeItem(SNAP_KEY); } catch {} }
 addEventListener("pagehide", snapSave);
 document.addEventListener("visibilitychange", () => {
@@ -1900,8 +1939,11 @@ function applyTheme() {
 }
 matchMedia("(prefers-color-scheme: light)").addEventListener?.("change", applyTheme);
 function exportTimers() {
-  const blob = new Blob([JSON.stringify({ app: "cadence", version: 1, timers, log: runLog }, null, 2)], { type: "application/json" });
-  const a = document.createElement("a"), d = new Date();
+  const json = JSON.stringify({ app: "cadence", version: 1, timers, log: runLog }, null, 2), d = new Date();
+  const fname = `cadence-timers-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`;
+  if (NATIVE) return NATIVE.saveFile(fname, json);   // the app asks where to save it
+  const blob = new Blob([json], { type: "application/json" });
+  const a = document.createElement("a");
   a.href = URL.createObjectURL(blob); a.download = `cadence-timers-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
