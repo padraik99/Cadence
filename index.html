@@ -107,6 +107,8 @@ input{font:inherit;color:inherit}
 .dur input.mm{text-align:right;width:3ch}
 .dur input.ss{text-align:left}
 .dur .colon{color:var(--muted);padding:0 1px}
+.dur input.fresh,.num .ni.fresh{color:var(--muted)}
+.dur input,.ni{-webkit-touch-callout:none}
 .step,.num button{width:38px;height:40px;font-size:20px;color:var(--muted);display:grid;place-items:center}
 .step:active,.num button:active{color:var(--text)}
 .num span{min-width:2.4ch;text-align:center;font-size:17px;font-variant-numeric:tabular-nums}
@@ -193,7 +195,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 .nvpct{color:var(--muted);font-variant-numeric:tabular-nums;font-size:14px;flex:none}
 
 /* ---------- run ---------- */
-#run{background:#000;color:#fff;user-select:none;-webkit-user-select:none;touch-action:manipulation;--c:var(--work)}
+#run{background:#000;color:#fff;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation;--c:var(--work)}
 #run .fill{position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(to top,color-mix(in srgb,var(--c) 34%,transparent),color-mix(in srgb,var(--c) 16%,transparent));transition:background .6s}
 #run .glow{position:absolute;inset:0;background:radial-gradient(120% 70% at 50% 45%,color-mix(in srgb,var(--c) 22%,transparent),transparent 70%);transition:background .6s}
 #run .top{position:relative;z-index:2;display:flex;align-items:center;gap:12px;padding:calc(12px + var(--safe-t)) 16px 0}
@@ -378,7 +380,7 @@ if (NATIVE && !("speechSynthesis" in window)) {
 /* =========================================================
    Utilities & storage
    ========================================================= */
-const VERSION = "2.7", BUILT = "11 Dec 2026";   // bump both with every release: shown under the app name and in Settings
+const VERSION = "2.8", BUILT = "12 Dec 2026";   // bump both with every release: shown under the app name and in Settings
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -940,18 +942,21 @@ function writeDur(box, sec) {
 }
 const stepSize = s => s < 120 ? 5 : s < 600 ? 15 : 60;
 
-/* tapping a number selects it all, so typing replaces it (the release of the tap would otherwise drop the selection) */
+/* tapping a number readies it to be replaced: the first digit typed clears it. Nothing gets selected, so Android
+   doesn't pop up its Cut / Copy / Paste bar. The number dims while it's ready, so it's clear typing will replace it. */
+const NUMF = ".dur input, .ni";
+const caretEnd = el => { try { const n = el.value.length; el.setSelectionRange(n, n); } catch {} };
 $("#form").addEventListener("focusin", e => {
-  const el = e.target; if (!el.matches(".dur input, .ni")) return;
-  el._fresh = true; try { el.select(); } catch {}
-  setTimeout(() => { try { el.select(); } catch {} }, 0);
+  const el = e.target; if (!el.matches(NUMF)) return;
+  el._fresh = true; el.classList.add("fresh"); caretEnd(el); setTimeout(() => caretEnd(el), 0);
 });
-["mouseup", "pointerup", "touchend"].forEach(ev => $("#form").addEventListener(ev, e => {
-  const el = e.target; if (!el._fresh || !el.matches(".dur input, .ni")) return;
-  if (ev !== "pointerup") el._fresh = false;
-  if (e.cancelable && ev !== "touchend") e.preventDefault();
-  try { el.select(); } catch {}
-}));
+$("#form").addEventListener("pointerup", e => { const el = e.target; if (el.matches(NUMF) && el._fresh) setTimeout(() => caretEnd(el), 0); });
+$("#form").addEventListener("focusout", e => { const el = e.target; if (el.matches(NUMF)) { el._fresh = false; el.classList.remove("fresh"); } });
+$("#form").addEventListener("beforeinput", e => {
+  const el = e.target; if (!el.matches(NUMF) || !el._fresh) return;
+  el._fresh = false; el.classList.remove("fresh");
+  if (e.inputType.startsWith("insert")) el.value = "";   // the typed digit then goes into the empty field
+});
 $("#form").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches(".dur input, .ni")) e.target.blur(); });
 $("#form").addEventListener("input", e => {
   const el = e.target, box = el.closest(".dur");
@@ -1814,6 +1819,7 @@ function renderBottom() {
     <button data-act="next" aria-label="Skip">${ICON.next}</button></div>
     ${paused && settings.tapAnywhere ? `<div class="hint">Tap the timer to resume · hold ✕ to end</div>` : paused ? `<div class="hint">Hold ✕ to end</div>` : ""}`;
 }
+run.addEventListener("contextmenu", e => e.preventDefault());   // no long-press menu on the workout screen
 run.addEventListener("pointerdown", e => {
   if (!R || R.done) return;
   const btn = e.target.closest("button");
