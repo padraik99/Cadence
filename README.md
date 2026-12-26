@@ -3,9 +3,9 @@
 A clean, offline workout timer that runs in the browser and installs to your phone's home screen.
 
 **Timer types**
-- **Intervals:** each step is a work with its rest (named after it, e.g. "Front plank rest"). Set a rest to 0:00 for back-to-back work. Tap **L R** for a both-sides exercise: left, a short switch, right, then the rest — e.g. Iso hold 0:35 L R, switch 0:05, rest 1:00, 3 sets. Rest after the last interval, warm-up, cool-down, sets and rest between sets are all optional.
+- **Intervals:** each step is a work with its rest (named after it, e.g. "Front plank rest"). Set a rest to 0:00 for back-to-back work. Tap **L R** for a both-sides exercise: one side, a short switch, the other side, then the rest. Tap again for **R L** (right first), once more to turn it off. Rest after the last interval, warm-up, cool-down, sets and rest between sets are all optional. Exercise names offer suggestions (Front plank, Side plank, Copenhagen plank short/long lever, and names you've used before).
 - **Countdown** and **Count up**: repeat a set number of times or forever.
-- Countdown can add a **second exercise** that follows each round of the first, with its own time, count per round and rest. The built-in **Planks** timer runs Front plank 1 · Rest 1 · Side plank 1 · Side plank rest 1 · Side plank 2 · Side plank rest 2 · Front plank 2 … Pick Side plank, Copenhagen plank (short or long lever) or type your own. Switch it off and it's a plain countdown again.
+- Any routine with more than one exercise is an interval timer. The built-in **Planks** runs Front plank 0:40 · rest 0:06 · Side plank right 0:25 · switch 0:06 · Side plank left 0:25 · rest 0:40, for 3 sets. Countdown timers saved with the old "second exercise" (2.2–2.8) are converted to the same layout automatically.
 
 **During a workout**
 - Large digits fill most of the screen; in the last minute only the seconds show, at double size.
