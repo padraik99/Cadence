@@ -134,6 +134,8 @@ input{font:inherit;color:inherit}
 .ivl .bar{width:4px;align-self:stretch;border-radius:2px;flex:none}
 .ivl .x{width:36px;height:36px;flex:none;border-radius:50%;color:var(--faint);display:grid;place-items:center}
 .ivl .x svg{width:16px;height:16px}
+.ivl .x[data-del],.ivl .xgap{margin-left:14px}   /* keep the remove × clear of the time stepper's + */
+#saveEdit.clean{opacity:.45}
 .ivl .x.lr{width:32px;height:32px;font-size:10px;font-weight:700;letter-spacing:.5px;border:1px solid var(--line)}
 .ivl .x.lr.on{background:var(--text);color:var(--bg);border-color:var(--text)}
 .add{width:100%;padding:16px;border-radius:var(--r);border:1.5px dashed var(--line);color:var(--muted);font-weight:600;margin-top:4px}
@@ -281,7 +283,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 <!-- ============ EDIT ============ -->
 <section id="edit" class="view">
   <header class="hdr">
-    <button class="txt-btn" id="cancelEdit">Cancel</button>
+    <button class="txt-btn" id="cancelEdit" aria-label="Back to timers">‹ Timers</button>
     <h2 id="editTitle">New timer</h2>
     <button class="txt-btn primary" id="saveEdit">Save</button>
   </header>
@@ -380,7 +382,7 @@ if (NATIVE && !("speechSynthesis" in window)) {
 /* =========================================================
    Utilities & storage
    ========================================================= */
-const VERSION = "2.9", BUILT = "26 Dec 2026";   // bump both with every release: shown under the app name and in Settings
+const VERSION = "2.10", BUILT = "31 Dec 2026";   // bump both with every release: shown under the app name and in Settings
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -733,11 +735,17 @@ function openEdit(t, isNew = false, mode = "push") {
   draft = structuredClone(t); draftIsNew = isNew; editSnap = JSON.stringify(draft); editForce = false;
   $("#editTitle").textContent = isNew ? "New " + TYPE_META[t.type].tag.toLowerCase() : "Edit timer";
   $("#startLbl").textContent = isNew ? "Save & start" : "Run";
-  $("#startHint").textContent = isNew ? "" : "doesn't save changes";
-  renderEdit(); show("edit"); $("#edit .scroll").scrollTop = 0;
+  renderEdit(); editDirtyUI(); show("edit"); $("#edit .scroll").scrollTop = 0;
   if (mode === "push") pushLayer(editBack); else if (mode === "replace") replaceLayer(editBack);
 }
 const closeEdit = () => { editForce = true; back(); };
+/* Save keeps you in the editor; the header shows whether what's on screen is saved */
+function editDirtyUI() {
+  const dirty = JSON.stringify(draft) !== editSnap;
+  $("#saveEdit").textContent = dirty || draftIsNew ? "Save" : "Saved"; $("#saveEdit").classList.toggle("clean", !dirty && !draftIsNew);
+  $("#startHint").textContent = !draftIsNew && dirty ? "doesn't save changes" : "";
+}
+["input", "change", "click"].forEach(ev => $("#form").addEventListener(ev, () => setTimeout(editDirtyUI, 0)));
 function getPath(o, p) { return p.split(".").reduce((a, k) => a?.[k], o); }
 function setPath(o, p, v) { const ks = p.split("."), last = ks.pop(); ks.reduce((a, k) => a[k], o)[last] = v; }
 
@@ -877,12 +885,12 @@ function renderEdit() {
           <button class="x" data-dup="${i}" aria-label="Duplicate interval ${i + 1}">${ICON.copy}</button>
 </div>
         ${w.sides ? `<div class="row"><span class="bar" style="background:var(--rest);opacity:.5"></span>
-          <div class="lbl" style="font-size:15px">Switch sides<small>${w.sides === "rl" ? "Right, then left" : "Left, then right"} · each ${fmt(w.dur)} · tap ${w.sides === "rl" ? "R L to turn off" : "L R for right first"}</small></div>${durHTML(`work.${i}.swap`, w.swap)}<span style="width:36px;flex:none"></span></div>` : ""}
+          <div class="lbl" style="font-size:15px">Switch sides<small>${w.sides === "rl" ? "Right, then left" : "Left, then right"} · each ${fmt(w.dur)}</small></div>${durHTML(`work.${i}.swap`, w.swap)}<span class="xgap" style="width:36px;flex:none"></span></div>` : ""}
         ${showRest && w.rest === 0 ? `<div class="row"><span class="bar" style="background:var(--line)"></span>
           <div class="lbl" style="color:var(--faint);font-size:14px">No rest</div><button class="txt-btn" data-addrest="${i}">Add rest</button>${delBtn}</div>`
         : showRest ? `<div class="row"><span class="bar" style="background:var(--rest)"></span>
           <input class="name-in" data-path="work.${i}.restName" placeholder="${esc(restPh(w, i))}" value="${esc(w.restName)}" maxlength="30" aria-label="Rest ${i + 1} name">
-          ${durHTML(`work.${i}.rest`, w.rest)}${delBtn || '<span style="width:36px;flex:none"></span>'}</div>`
+          ${durHTML(`work.${i}.rest`, w.rest)}${delBtn || '<span class="xgap" style="width:36px;flex:none"></span>'}</div>`
         : delBtn ? `<div class="row"><span class="bar" style="background:var(--line)"></span><div class="lbl" style="color:var(--faint);font-size:14px">Last interval · no rest after</div>${delBtn}</div>` : ""}
       </div>`;
     });
@@ -1023,7 +1031,12 @@ function commitDraft() {
   if (i >= 0) timers[i] = draft; else timers.unshift(draft);
   saveTimers(); renderList(); nvWarm(); return draft;
 }
-$("#saveEdit").onclick = () => { if (commitDraft()) closeEdit(); };
+$("#saveEdit").onclick = () => {
+  if (!commitDraft()) return;
+  const wasNew = draftIsNew; draftIsNew = false; editSnap = JSON.stringify(draft);
+  if (wasNew) { $("#editTitle").textContent = "Edit timer"; $("#startLbl").textContent = "Run"; renderEdit(); }
+  editDirtyUI(); toast("Saved");
+};
 $("#startEdit").onclick = () => {
   if (draftIsNew) { const t = commitDraft(); if (t) startRun(t, "replace"); return; }
   const plan = buildPlan(draft);   // Run: use what's on screen, save nothing; Back returns here
